@@ -1,0 +1,162 @@
+from flask import Flask, request, jsonify, render_template_string
+import base64, os, requests
+from datetime import datetime
+
+app = Flask(__name__)
+
+UPLOAD_FOLDER = "uploads"
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+# 🔴 ADD YOUR TELEGRAM DETAILS HERE
+BOT_TOKEN = "YOUR_BOT_TOKEN"
+CHAT_ID = "YOUR_CHAT_ID"
+
+HTML_PAGE = """
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Pro Camera App</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            margin:0;
+            font-family: Arial;
+            background: linear-gradient(135deg,#0f0f0f,#1c1c1c);
+            color:white;
+            text-align:center;
+        }
+        .container {
+            padding:20px;
+        }
+        video, img {
+            width:90%;
+            max-width:350px;
+            border-radius:15px;
+            margin-top:10px;
+        }
+        input {
+            padding:10px;
+            border-radius:8px;
+            border:none;
+            margin:10px;
+            width:80%;
+        }
+        button {
+            padding:12px 20px;
+            margin:8px;
+            border:none;
+            border-radius:10px;
+            background:#ff0055;
+            color:white;
+            font-weight:bold;
+            cursor:pointer;
+        }
+        button:hover {
+            background:#ff2a70;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🔥 Pro Camera App</h2>
+
+    <input type="text" id="username" placeholder="Enter Your Name / ID">
+
+    <video id="video" autoplay></video>
+    <img id="preview" style="display:none;"/>
+
+    <canvas id="canvas" style="display:none;"></canvas>
+
+    <br>
+    <button onclick="startCamera()">Start Camera</button>
+    <button onclick="capture()">Capture</button>
+    <button onclick="upload()">Upload</button>
+</div>
+
+<script>
+let video = document.getElementById("video");
+let canvas = document.getElementById("canvas");
+let preview = document.getElementById("preview");
+let capturedImage = null;
+
+function startCamera() {
+    navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => {
+            video.srcObject = stream;
+        })
+        .catch(() => {
+            alert("Camera permission denied!");
+        });
+}
+
+function capture() {
+    let context = canvas.getContext("2d");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    context.drawImage(video, 0, 0);
+
+    capturedImage = canvas.toDataURL("image/png");
+    preview.src = capturedImage;
+    preview.style.display = "block";
+}
+
+function upload() {
+    let username = document.getElementById("username").value;
+
+    if (!capturedImage) {
+        alert("Capture image first!");
+        return;
+    }
+
+    fetch("/upload", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+            image: capturedImage,
+            user: username
+        })
+    })
+    .then(res=>res.json())
+    .then(data=>{
+        alert("Uploaded Successfully!");
+    });
+}
+</script>
+
+</body>
+</html>
+"""
+
+@app.route("/")
+def index():
+    return render_template_string(HTML_PAGE)
+
+@app.route("/upload", methods=["POST"])
+def upload():
+    data = request.json
+
+    image = data.get("image")
+    user = data.get("user", "unknown")
+
+    image_data = base64.b64decode(image.split(",")[1])
+
+    filename = f"{user}_{datetime.now().strftime('%Y%m%d%H%M%S')}.png"
+    filepath = os.path.join(UPLOAD_FOLDER, filename)
+
+    with open(filepath, "wb") as f:
+        f.write(image_data)
+
+    # 🔥 SEND TO TELEGRAM
+    try:
+        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto"
+        with open(filepath, "rb") as photo:
+            requests.post(url, data={"chat_id": CHAT_ID}, files={"photo": photo})
+    except:
+        pass
+
+    return jsonify({"status":"success"})
+
+if __name__ == "__main__":
+    app.run(debug=True)
